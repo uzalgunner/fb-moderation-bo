@@ -19,14 +19,22 @@ import {
   Typography,
   CircularProgress,
   Alert,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Divider,
+  Avatar,
 } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import CommentIcon from '@mui/icons-material/Comment';
+import ArticleIcon from '@mui/icons-material/Article';
 import axios from 'axios';
 import { format } from 'date-fns';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5001/api';
 
 /**
  * CommentsList Component
@@ -40,6 +48,7 @@ function CommentsList() {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(20);
   const [total, setTotal] = useState(0);
+  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' or 'table'
 
   // Fetch comments from API
   const fetchComments = async () => {
@@ -114,14 +123,29 @@ function CommentsList() {
     return colors[status] || 'default';
   };
 
+  // Group comments by postId
+  const groupCommentsByPost = (comments) => {
+    const grouped = {};
+    comments.forEach(comment => {
+      const postId = comment.postId || 'unknown';
+      if (!grouped[postId]) {
+        grouped[postId] = [];
+      }
+      grouped[postId].push(comment);
+    });
+    return grouped;
+  };
+
+  const groupedComments = groupCommentsByPost(comments);
+
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Typography variant="h4" component="h1" fontWeight="bold" mb={3}>
         Comments Management
       </Typography>
 
-      {/* Filter Buttons */}
-      <Box mb={3}>
+      {/* Filter Buttons and View Toggle */}
+      <Box mb={3} display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={2}>
         <ButtonGroup variant="outlined">
           <Button
             variant={filter === 'pending' ? 'contained' : 'outlined'}
@@ -160,6 +184,23 @@ function CommentsList() {
             Deleted
           </Button>
         </ButtonGroup>
+        
+        <ButtonGroup variant="outlined" size="small">
+          <Button
+            variant={viewMode === 'grouped' ? 'contained' : 'outlined'}
+            onClick={() => setViewMode('grouped')}
+            startIcon={<ArticleIcon />}
+          >
+            Grouped by Post
+          </Button>
+          <Button
+            variant={viewMode === 'table' ? 'contained' : 'outlined'}
+            onClick={() => setViewMode('table')}
+            startIcon={<CommentIcon />}
+          >
+            Table View
+          </Button>
+        </ButtonGroup>
       </Box>
 
       {/* Error Alert */}
@@ -169,7 +210,7 @@ function CommentsList() {
         </Alert>
       )}
 
-      {/* Comments Table */}
+      {/* Comments Display */}
       <Card>
         <CardContent>
           {loading ? (
@@ -182,7 +223,129 @@ function CommentsList() {
                 No comments found with status: {filter}
               </Typography>
             </Box>
+          ) : viewMode === 'grouped' ? (
+            // Grouped View: Posts with Comments
+            <Box>
+              {Object.entries(groupedComments).map(([postId, postComments]) => {
+                // Get the most recent comment date for this post
+                const latestComment = postComments.sort((a, b) => 
+                  new Date(b.createdTime) - new Date(a.createdTime)
+                )[0];
+                
+                return (
+                  <Accordion key={postId} defaultExpanded sx={{ mb: 2 }}>
+                    <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                      <Box display="flex" alignItems="center" gap={2} width="100%">
+                        <ArticleIcon color="primary" />
+                        <Box flex={1}>
+                          <Typography variant="subtitle1" fontWeight="bold">
+                            Post ID: {postId}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {postComments.length} {postComments.length === 1 ? 'comment' : 'comments'} • 
+                            Latest: {format(new Date(latestComment.createdTime), 'MMM dd, yyyy')}
+                          </Typography>
+                        </Box>
+                        <Chip
+                          label={postComments[0]?.status || 'pending'}
+                          size="small"
+                          color={getStatusColor(postComments[0]?.status || 'pending')}
+                        />
+                      </Box>
+                    </AccordionSummary>
+                    <AccordionDetails>
+                      <Box>
+                        {postComments.map((comment, idx) => (
+                          <Box key={comment._id}>
+                            <Card variant="outlined" sx={{ mb: 1.5, bgcolor: 'background.default' }}>
+                              <CardContent>
+                                <Box display="flex" gap={2}>
+                                  <Avatar sx={{ bgcolor: 'primary.main', width: 32, height: 32 }}>
+                                    {comment.from.name.charAt(0).toUpperCase()}
+                                  </Avatar>
+                                  <Box flex={1}>
+                                    <Box display="flex" justifyContent="space-between" alignItems="start" mb={1}>
+                                      <Box>
+                                        <Typography variant="subtitle2" fontWeight="bold">
+                                          {comment.from.name}
+                                        </Typography>
+                                        <Typography variant="caption" color="text.secondary">
+                                          {format(new Date(comment.createdTime), 'MMM dd, yyyy HH:mm')}
+                                        </Typography>
+                                      </Box>
+                                      <Box display="flex" gap={1} flexWrap="wrap">
+                                        <Chip
+                                          label={`Tox: ${Math.round(comment.toxicityScore * 100)}%`}
+                                          size="small"
+                                          color={comment.toxicityScore > 0.7 ? 'error' : 'default'}
+                                        />
+                                        <Chip
+                                          label={`Sent: ${comment.sentimentScore.toFixed(2)}`}
+                                          size="small"
+                                          color={comment.sentimentScore < -0.5 ? 'warning' : 'default'}
+                                        />
+                                        <Chip
+                                          label={comment.status}
+                                          size="small"
+                                          color={getStatusColor(comment.status)}
+                                        />
+                                      </Box>
+                                    </Box>
+                                    <Typography variant="body2" sx={{ mb: 1.5, whiteSpace: 'pre-wrap' }}>
+                                      {comment.message || '(No message)'}
+                                    </Typography>
+                                    <Box display="flex" gap={1} justifyContent="flex-end">
+                                      <IconButton
+                                        size="small"
+                                        color="success"
+                                        onClick={() => moderateComment(comment._id, 'approve')}
+                                        title="Approve"
+                                      >
+                                        <CheckIcon fontSize="small" />
+                                      </IconButton>
+                                      <IconButton
+                                        size="small"
+                                        color="info"
+                                        onClick={() => moderateComment(comment._id, 'hide')}
+                                        title="Hide"
+                                      >
+                                        <VisibilityOffIcon fontSize="small" />
+                                      </IconButton>
+                                      <IconButton
+                                        size="small"
+                                        color="error"
+                                        onClick={() => moderateComment(comment._id, 'delete')}
+                                        title="Delete"
+                                      >
+                                        <DeleteIcon fontSize="small" />
+                                      </IconButton>
+                                    </Box>
+                                  </Box>
+                                </Box>
+                              </CardContent>
+                            </Card>
+                            {idx < postComments.length - 1 && <Divider sx={{ my: 1 }} />}
+                          </Box>
+                        ))}
+                      </Box>
+                    </AccordionDetails>
+                  </Accordion>
+                );
+              })}
+              
+              {/* Pagination */}
+              <TablePagination
+                component="div"
+                count={total}
+                page={page}
+                onPageChange={handleChangePage}
+                rowsPerPage={rowsPerPage}
+                onRowsPerPageChange={handleChangeRowsPerPage}
+                rowsPerPageOptions={[10, 20, 50, 100]}
+              />
+            </Box>
           ) : (
+            // Table View
             <>
               <TableContainer component={Paper}>
                 <Table>

@@ -1,18 +1,40 @@
-import React from 'react';
-import { Box, Button, Container, Paper, Typography } from '@mui/material';
+import React, { useState } from 'react';
+import { Box, Button, Container, Paper, Typography, CircularProgress, Alert } from '@mui/material';
 import FacebookIcon from '@mui/icons-material/Facebook';
+import axios from 'axios';
+
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5001/api';
 
 /**
  * Login Component
  * Handles Facebook OAuth authentication
  */
 function Login() {
-  const handleFacebookLogin = () => {
-    // In a real implementation, this would redirect to Facebook OAuth
-    // For now, we'll create a mock token for development
-    const mockToken = 'mock_jwt_token_for_development';
-    localStorage.setItem('token', mockToken);
-    window.location.href = '/dashboard';
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleFacebookLogin = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      
+      // Call mock login endpoint to get a valid JWT token
+      const response = await axios.post(`${API_URL}/auth/mock-login`);
+      
+      if (response.data.success) {
+        // Store the valid token
+        localStorage.setItem('token', response.data.data.token);
+        // Redirect to dashboard
+        window.location.href = '/dashboard';
+      } else {
+        setError('Login failed. Please try again.');
+      }
+    } catch (err) {
+      console.error('Login error:', err);
+      setError(err.response?.data?.message || 'Failed to connect to server. Make sure the backend is running.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -41,11 +63,18 @@ function Login() {
             AI-powered comment moderation for your Facebook pages
           </Typography>
           
+          {error && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {error}
+            </Alert>
+          )}
+          
           <Button
             variant="contained"
             size="large"
-            startIcon={<FacebookIcon />}
+            startIcon={loading ? <CircularProgress size={20} color="inherit" /> : <FacebookIcon />}
             onClick={handleFacebookLogin}
+            disabled={loading}
             sx={{
               backgroundColor: '#1877f2',
               '&:hover': {
@@ -56,7 +85,7 @@ function Login() {
               fontSize: '1.1rem',
             }}
           >
-            Login with Facebook
+            {loading ? 'Logging in...' : 'Login with Facebook'}
           </Button>
           
           <Typography variant="caption" display="block" sx={{ mt: 3 }} color="text.secondary">

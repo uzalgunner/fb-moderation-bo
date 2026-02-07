@@ -11,6 +11,9 @@ async function authenticateToken(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
     
+    console.log('Auth header:', authHeader ? 'Present' : 'Missing');
+    console.log('Token:', token ? token.substring(0, 20) + '...' : 'Missing');
+    
     if (!token) {
       return res.status(401).json({
         success: false,
@@ -20,27 +23,31 @@ async function authenticateToken(req, res, next) {
     
     // Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    console.log('Token decoded successfully, userId:', decoded.userId);
     
     // Find user
     const user = await User.findById(decoded.userId);
     
     if (!user) {
+      console.error('User not found for userId:', decoded.userId);
       return res.status(401).json({
         success: false,
         message: 'User not found'
       });
     }
     
+    console.log('User found:', user.name);
+    
     // Attach user to request
     req.user = user;
     next();
   } catch (error) {
-    console.error('Authentication error:', error);
+    console.error('Authentication error:', error.name, error.message);
     
     if (error.name === 'JsonWebTokenError') {
       return res.status(401).json({
         success: false,
-        message: 'Invalid token'
+        message: 'Invalid token: ' + error.message
       });
     }
     
@@ -53,7 +60,7 @@ async function authenticateToken(req, res, next) {
     
     return res.status(500).json({
       success: false,
-      message: 'Authentication failed'
+      message: 'Authentication failed: ' + error.message
     });
   }
 }

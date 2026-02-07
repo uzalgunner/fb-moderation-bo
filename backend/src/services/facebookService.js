@@ -38,18 +38,40 @@ async function getUserPages(accessToken) {
  */
 async function getPagePosts(pageId, accessToken, limit = 25) {
   try {
+    console.log(`Fetching posts for page ${pageId} with token: ${accessToken.substring(0, 20)}...`);
+    // Fetch all available post fields with comments
     const response = await axios.get(`${BASE_URL}/${pageId}/posts`, {
       params: {
         access_token: accessToken,
-        fields: 'id,message,created_time',
+        fields: 'id,message,story,created_time,updated_time,type,status_type,link,name,caption,description,picture,full_picture,permalink_url,shares,likes.summary(true),comments{id,message,from,created_time,like_count,comment_count,parent}',
         limit: limit
       }
     });
     
-    return response.data.data || [];
+    const posts = response.data.data || [];
+    console.log(`✓ Successfully fetched ${posts.length} posts for page ${pageId}`);
+    return posts;
   } catch (error) {
-    console.error('Error fetching page posts:', error.response?.data || error.message);
-    throw new Error('Failed to fetch posts from Facebook');
+    const errorData = error.response?.data || { message: error.message };
+    console.error('✗ Error fetching page posts:', JSON.stringify(errorData, null, 2));
+    
+      // Fallback: try without nested comments
+      try {
+        console.log('Retrying without nested comments...');
+        const fallbackResponse = await axios.get(`${BASE_URL}/${pageId}/posts`, {
+          params: {
+            access_token: accessToken,
+            fields: 'id,message,story,created_time,updated_time,type,status_type,link,name,caption,description,picture,full_picture,permalink_url,shares,likes.summary(true)',
+            limit: limit
+          }
+        });
+      const posts = fallbackResponse.data.data || [];
+      console.log(`✓ Successfully fetched ${posts.length} posts (fallback method)`);
+      return posts;
+    } catch (fallbackError) {
+      console.error('Fallback also failed:', fallbackError.message);
+      throw new Error(`Failed to fetch posts from Facebook: ${errorData.message || error.message}`);
+    }
   }
 }
 
@@ -70,9 +92,24 @@ async function getPostComments(postId, accessToken, limit = 100) {
       }
     });
     
-    return response.data.data || [];
+    const comments = response.data.data || [];
+    if (comments.length > 0) {
+      console.log(`  ✓ Post ${postId}: Found ${comments.length} comments`);
+    }
+    return comments;
   } catch (error) {
-    console.error('Error fetching post comments:', error.response?.data || error.message);
+    const errorData = error.response?.data || { message: error.message };
+    const errorCode = errorData.code;
+    const errorMessage = errorData.message;
+    
+    console.error(`  ✗ Post ${postId}: Failed to fetch comments`);
+    console.error(`    Error: ${errorMessage} (Code: ${errorCode})`);
+    
+    // If it's a permissions error, log it but don't fail completely
+    if (errorCode === 200) {
+      console.error(`    Note: This post may have restricted comments or require additional permissions`);
+    }
+    
     // Return empty array instead of throwing to allow partial sync
     return [];
   }
@@ -129,22 +166,106 @@ async function deleteComment(commentId, accessToken) {
  */
 async function fetchAllPageComments(pageId, accessToken) {
   try {
-    const posts = await getPagePosts(pageId, accessToken, 25);
+    // Fetch more posts (100 instead of 25) to catch older posts with fresh comments
+    const posts = await getPagePosts(pageId, accessToken, 100);
     const allComments = [];
+    const postsData = {}; // Store post data (message, created_time)
+    
+    console.log(`Fetching comments from ${posts.length} posts...`);
     
     for (const post of posts) {
-      const comments = await getPostComments(post.id, accessToken, 100);
+      // Store ALL post data from Facebook API (everything that comes from FB)
+      postsData[post.id] = {
+        // Basic fields
+        id: post.id,
+        message: post.message || '',
+        story: post.story || '',
+        created_time: post.created_time,
+        updated_time: post.updated_time || post.created_time,
+        
+        // Post type and status
+        type: post.type || '',
+        status_type: post.status_type || '',
+        
+        // Content fields
+        link: post.link || '',
+        name: post.name || '',
+        caption: post.caption || '',
+        description: post.description || '',
+        
+        // Media fields
+        picture: post.picture || '',
+        full_picture: post.full_picture || '',
+        
+        // URL
+        permalink_url: post.permalink_url || '',
+        
+        // Engagement
+        shares: post.shares ? post.shares.count : 0,
+        likes: post.likes && post.likes.summary ? post.likes.summary.total_count : 0,
+        
+        // Store the ENTIRE raw post object from Facebook API for reference
+        _raw: post
+      };
+      let comments = [];
       
-      // Add post ID to each comment
+      // Check if comments are already included in the post (from nested fields)
+      if (post.comments && post.comments.data) {
+        // Comments already fetched via nested fields
+        comments = post.comments.data;
+        if (comments.length > 0) {
+          console.log(`  ✓ Post ${post.id}: Found ${comments.length} comments (from nested fields)`);
+          
+          // Ensure 'from' field exists and has required properties
+          for (let comment of comments) {
+            if (!comment.from || !comment.from.id || !comment.from.name) {
+              try {
+                // Try to get comment details with 'from' field
+                const commentDetail = await axios.get(`${BASE_URL}/${comment.id}`, {
+                  params: {
+                    access_token: accessToken,
+                    fields: 'id,from'
+                  }
+                });
+                if (commentDetail.data.from && commentDetail.data.from.id && commentDetail.data.from.name) {
+                  comment.from = commentDetail.data.from;
+                } else {
+                  // Use default if 'from' is missing or incomplete
+                  comment.from = { id: 'unknown', name: 'Unknown User' };
+                }
+              } catch (err) {
+                // If we can't get 'from', use default
+                comment.from = { id: 'unknown', name: 'Unknown User' };
+              }
+            }
+          }
+        }
+      } else {
+        // Fallback: fetch comments separately
+        comments = await getPostComments(post.id, accessToken, 100);
+        if (comments.length > 0) {
+          console.log(`  ✓ Post ${post.id}: Found ${comments.length} comments (separate call)`);
+        }
+      }
+      
+      // Add post ID to each comment and ensure 'from' field exists with required properties
       comments.forEach(comment => {
         comment.postId = post.id;
+        // Ensure 'from' field exists and has both id and name
+        if (!comment.from || !comment.from.id || !comment.from.name) {
+          console.log(`  ⚠ Comment ${comment.id} missing 'from' field, using default`);
+          comment.from = { id: 'unknown', name: 'Unknown User' };
+        }
+        // Double-check it's set correctly
+        if (!comment.from.id) comment.from.id = 'unknown';
+        if (!comment.from.name) comment.from.name = 'Unknown User';
       });
       
       allComments.push(...comments);
     }
     
-    console.log(`Fetched ${allComments.length} comments from ${posts.length} posts`);
-    return allComments;
+    console.log(`✓ Total: Fetched ${allComments.length} comments from ${posts.length} posts`);
+    return { comments: allComments, posts: postsData };
   } catch (error) {
     console.error('Error fetching all page comments:', error);
     throw error;
