@@ -39,7 +39,6 @@ async function getUserPages(accessToken) {
 async function getPagePosts(pageId, accessToken, limit = 25) {
   try {
     console.log(`Fetching posts for page ${pageId} with token: ${accessToken.substring(0, 20)}...`);
-    // Fetch all available post fields with comments
     const response = await axios.get(`${BASE_URL}/${pageId}/posts`, {
       params: {
         access_token: accessToken,
@@ -47,30 +46,34 @@ async function getPagePosts(pageId, accessToken, limit = 25) {
         limit: limit
       }
     });
-    
     const posts = response.data.data || [];
     console.log(`✓ Successfully fetched ${posts.length} posts for page ${pageId}`);
     return posts;
   } catch (error) {
     const errorData = error.response?.data || { message: error.message };
     console.error('✗ Error fetching page posts:', JSON.stringify(errorData, null, 2));
-    
-      // Fallback: try without nested comments
-      try {
-        console.log('Retrying without nested comments...');
-        const fallbackResponse = await axios.get(`${BASE_URL}/${pageId}/posts`, {
-          params: {
-            access_token: accessToken,
-            fields: 'id,message,story,created_time,updated_time,type,status_type,link,name,caption,description,picture,full_picture,permalink_url,shares,likes.summary(true)',
-            limit: limit
-          }
-        });
+
+    // Fallback: try without nested comments
+    try {
+      console.log('Retrying without nested comments...');
+      const fallbackResponse = await axios.get(`${BASE_URL}/${pageId}/posts`, {
+        params: {
+          access_token: accessToken,
+          fields: 'id,message,story,created_time,updated_time,type,status_type,link,name,caption,description,picture,full_picture,permalink_url,shares,likes.summary(true)',
+          limit: limit
+        }
+      });
       const posts = fallbackResponse.data.data || [];
       console.log(`✓ Successfully fetched ${posts.length} posts (fallback method)`);
       return posts;
     } catch (fallbackError) {
-      console.error('Fallback also failed:', fallbackError.message);
-      throw new Error(`Failed to fetch posts from Facebook: ${errorData.message || error.message}`);
+      const err = errorData.error || errorData;
+      const msg = err.error_user_msg || err.message || errorData.message || error.message;
+      const code = err.code;
+      if (code === 190 && err.error_subcode === 2069032) {
+        throw new Error('A Page access token is required (you are using a User token). Get a Page token from Graph API Explorer: me/accounts, then save that token for this page in your user\'s pageAccessTokens. See HOW_TO_UPDATE_USER.md.');
+      }
+      throw new Error(`Failed to fetch posts from Facebook: ${msg}${code ? ` (code ${code})` : ''}`);
     }
   }
 }

@@ -1,5 +1,5 @@
-const toxicity = require('@tensorflow-models/toxicity');
-require('@tensorflow/tfjs');
+const toxicity = require("@tensorflow-models/toxicity");
+require("@tensorflow/tfjs");
 
 /**
  * AI Moderation Service
@@ -8,16 +8,49 @@ require('@tensorflow/tfjs');
 
 // Sentiment keyword dictionaries
 const NEGATIVE_KEYWORDS = [
-  'hate', 'awful', 'terrible', 'horrible', 'disgusting', 'worst', 'stupid',
-  'idiot', 'dumb', 'sucks', 'garbage', 'trash', 'useless', 'pathetic',
-  'annoying', 'frustrating', 'angry', 'mad', 'disappointed', 'upset',
-  'hello' // TESTING: Treat "hello" (case-insensitive) as negative for testing purposes
+  "hate",
+  "awful",
+  "terrible",
+  "horrible",
+  "disgusting",
+  "worst",
+  "stupid",
+  "idiot",
+  "dumb",
+  "sucks",
+  "garbage",
+  "trash",
+  "useless",
+  "pathetic",
+  "annoying",
+  "frustrating",
+  "angry",
+  "mad",
+  "disappointed",
+  "upset",
 ];
 
 const POSITIVE_KEYWORDS = [
-  'love', 'great', 'awesome', 'amazing', 'wonderful', 'excellent', 'fantastic',
-  'good', 'nice', 'beautiful', 'perfect', 'best', 'happy', 'thank', 'thanks',
-  'appreciate', 'helpful', 'impressive', 'brilliant', 'outstanding'
+  "love",
+  "great",
+  "awesome",
+  "amazing",
+  "wonderful",
+  "excellent",
+  "fantastic",
+  "good",
+  "nice",
+  "beautiful",
+  "perfect",
+  "best",
+  "happy",
+  "thank",
+  "thanks",
+  "appreciate",
+  "helpful",
+  "impressive",
+  "brilliant",
+  "outstanding",
 ];
 
 let toxicityModel = null;
@@ -29,11 +62,11 @@ let toxicityModel = null;
  */
 async function initializeToxicityModel(threshold = 0.7) {
   try {
-    console.log('Loading TensorFlow toxicity model...');
+    console.log("Loading TensorFlow toxicity model...");
     toxicityModel = await toxicity.load(threshold);
-    console.log('✓ TensorFlow toxicity model loaded successfully');
+    console.log("✓ TensorFlow toxicity model loaded successfully");
   } catch (error) {
-    console.error('Error loading toxicity model:', error);
+    console.error("Error loading toxicity model:", error);
     throw error;
   }
 }
@@ -46,21 +79,21 @@ async function initializeToxicityModel(threshold = 0.7) {
 function calculateSentiment(text) {
   const lowerText = text.toLowerCase();
   let score = 0;
-  
+
   // Count positive keywords
-  POSITIVE_KEYWORDS.forEach(keyword => {
+  POSITIVE_KEYWORDS.forEach((keyword) => {
     if (lowerText.includes(keyword)) {
       score += 0.2;
     }
   });
-  
+
   // Count negative keywords
-  NEGATIVE_KEYWORDS.forEach(keyword => {
+  NEGATIVE_KEYWORDS.forEach((keyword) => {
     if (lowerText.includes(keyword)) {
       score -= 0.2;
     }
   });
-  
+
   // Normalize to -1 to 1 range
   return Math.max(-1, Math.min(1, score));
 }
@@ -75,16 +108,16 @@ async function analyzeComment(text) {
     // Default values in case of error
     let toxicityScore = 0;
     let isHateful = false;
-    
+
     // Analyze toxicity if model is loaded
     if (toxicityModel && text && text.trim().length > 0) {
       const predictions = await toxicityModel.classify([text]);
-      
+
       // Calculate average toxicity score across all categories
       let totalScore = 0;
       let categoryCount = 0;
-      
-      predictions.forEach(prediction => {
+
+      predictions.forEach((prediction) => {
         if (prediction.results && prediction.results[0]) {
           const match = prediction.results[0].match;
           if (match) {
@@ -93,42 +126,31 @@ async function analyzeComment(text) {
           }
         }
       });
-      
+
       if (categoryCount > 0) {
         toxicityScore = totalScore / categoryCount;
         isHateful = toxicityScore > 0.7; // Default threshold
       }
     }
-    
+
     // Calculate sentiment score
     const sentimentScore = calculateSentiment(text);
-    let isNegative = sentimentScore < -0.5; // Default threshold
-    
-    // TESTING: If comment contains "hello" (case-insensitive), mark as hateful and negative
-    const textLower = text ? text.toLowerCase() : '';
-    if (textLower.includes('hello')) {
-      isHateful = true;
-      toxicityScore = Math.max(toxicityScore, 0.8); // Set high toxicity score
-      isNegative = true; // Also mark as negative
-      console.log(`🧪 TEST MODE: Comment contains "hello" (case-insensitive) - marking as hateful and negative`);
-      console.log(`   Original text: "${text}"`);
-      console.log(`   Toxicity score set to: ${toxicityScore}, isHateful: ${isHateful}, isNegative: ${isNegative}`);
-    }
-    
+    const isNegative = sentimentScore < -0.5; // Default threshold
+
     return {
       toxicityScore: Math.round(toxicityScore * 1000) / 1000, // Round to 3 decimals
       sentimentScore: Math.round(sentimentScore * 1000) / 1000,
       isHateful,
-      isNegative
+      isNegative,
     };
   } catch (error) {
-    console.error('Error analyzing comment:', error);
+    console.error("Error analyzing comment:", error);
     // Return safe defaults on error
     return {
       toxicityScore: 0,
       sentimentScore: 0,
       isHateful: false,
-      isNegative: false
+      isNegative: false,
     };
   }
 }
@@ -145,38 +167,39 @@ function getModerationAction(analysis, settings) {
     toxicityThreshold = 0.7,
     sentimentThreshold = -0.5,
     autoHide = true,
-    autoDelete = false
+    autoDelete = false,
   } = settings;
-  
-  // If auto-moderation is disabled, leave as pending
+
   if (!autoModerate) {
-    return 'pending';
+    return "pending";
   }
-  
+
   // Check if comment exceeds thresholds
   const isToxic = analysis.toxicityScore >= toxicityThreshold;
   const isNegative = analysis.sentimentScore <= sentimentThreshold;
   const isHateful = analysis.isHateful; // Also check isHateful flag
-  
-  // TESTING: If comment is hateful (like "hello"), apply action
+
+  // If comment is hateful/negative/toxic, apply action
   if (isToxic || isNegative || isHateful) {
-    console.log(`  🚨 Moderation triggered: isToxic=${isToxic}, isNegative=${isNegative}, isHateful=${isHateful}, autoDelete=${autoDelete}, autoHide=${autoHide}`);
+    console.log(
+      `  🚨 Moderation triggered: isToxic=${isToxic}, isNegative=${isNegative}, isHateful=${isHateful}, autoDelete=${autoDelete}, autoHide=${autoHide}`,
+    );
     if (autoDelete) {
       console.log(`  🗑️  Action: DELETE`);
-      return 'deleted';
+      return "deleted";
     } else if (autoHide) {
       console.log(`  👁️  Action: HIDE`);
-      return 'hidden';
+      return "hidden";
     }
   }
-  
+
   console.log(`  ✅ Action: APPROVE (not toxic/negative/hateful)`);
-  return 'approved';
+  return "approved";
 }
 
 module.exports = {
   initializeToxicityModel,
   analyzeComment,
   calculateSentiment,
-  getModerationAction
+  getModerationAction,
 };

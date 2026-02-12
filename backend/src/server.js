@@ -1,4 +1,5 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
+require('dotenv').config(); // backend/.env overrides
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -69,8 +70,9 @@ app.use((err, req, res, next) => {
 async function startServer() {
   try {
     // Connect to MongoDB
+    const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/facebook-moderation';
     console.log('Connecting to MongoDB...');
-    await mongoose.connect(process.env.MONGODB_URI, {
+    await mongoose.connect(mongoUri, {
       useNewUrlParser: true,
       useUnifiedTopology: true
     });

@@ -46,9 +46,19 @@ db.users.updateOne(
 )
 ```
 
+#### Get a Page Access Token (required for Sync)
+
+If you see **"User Access Token Is Not Supported"** or **"A Page access token is required"** when syncing:
+
+1. Open [Graph API Explorer](https://developers.facebook.com/tools/explorer/).
+2. Select your app. Under "User or Page", choose **your Page** (e.g. score08) so the token is a **Page** token, not a User token.  
+   - Or: with a **User** token, call `GET /me/accounts` and use the `access_token` from the page you want.
+3. Ensure these permissions are granted: `pages_read_engagement`, `pages_manage_posts`, `pages_show_list`.
+4. Copy the **Page** access token and store it in the user's `pageAccessTokens` (see below). Use the page's numeric **id** as `pageId`.
+
 #### Update Page Access Tokens
 ```javascript
-// Add a new page access token
+// Add a new page access token (use the PAGE token from Graph API Explorer / me/accounts)
 db.users.updateOne(
   { facebookId: "test_user_123" },
   { 
